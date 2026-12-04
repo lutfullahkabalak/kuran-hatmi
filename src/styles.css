@@ -1,0 +1,254 @@
+@import "tailwindcss";
+
+/* Osmanlıca: sahibin çeviri sitesindeki (osmanlica-ceviri) eKalem Düz fontu */
+@font-face {
+  font-family: "eKalem Duz";
+  src: url("/fonts/eKalemDuz.woff") format("woff");
+  font-display: swap;
+}
+
+@theme {
+  --font-display: "Geist", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "Geist", ui-sans-serif, system-ui, sans-serif;
+  --font-arabic: "Amiri", "Noto Naskh Arabic", serif;
+  --font-ottoman: "eKalem Duz", "Geeza Pro", serif;
+
+  /* Sahibin verdiği palet: bordo, açık sarı, nane, adaçayı (+ türetilmiş tonlar) */
+  --color-paper: #f5f3ee;
+  --color-ink: #1d1a1c;
+  --color-pine: #961e48; /* bordo: marka, ana eylem, kahraman blokları */
+  --color-pine-deep: #6f1534;
+  --color-stone: #dde5de; /* açık adaçayı: başkasındaki cüz */
+  --color-moss: #9ef7c9; /* nane: okundu */
+  --color-moss-deep: #1f7a55;
+  --color-sand: #f8ee9e; /* açık sarı: sizdeki cüz */
+  --color-clay: #b3261e; /* hata/silme */
+  --color-slate: #9cb09e; /* adaçayı */
+  --color-ochre: #6f8a72; /* koyu adaçayı vurgu */
+
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+@layer base {
+  :root {
+    color-scheme: light;
+  }
+  html {
+    -webkit-tap-highlight-color: transparent;
+    text-size-adjust: 100%;
+    background: var(--color-paper);
+  }
+  body {
+    @apply bg-paper text-ink font-sans antialiased;
+    min-height: 100dvh;
+    overflow-x: hidden;
+  }
+  ::selection {
+    background: var(--color-moss);
+    color: var(--color-ink);
+  }
+  button {
+    cursor: pointer;
+  }
+  button:disabled {
+    cursor: default;
+  }
+  :focus-visible {
+    outline: 2.5px solid var(--color-pine);
+    outline-offset: 3px;
+  }
+  input,
+  textarea {
+    font-size: 16px; /* iOS zoom'u engelle */
+  }
+}
+
+@layer components {
+  .press {
+    transition: transform 160ms var(--ease-out);
+  }
+  .press:active:not(:disabled) {
+    transform: scale(0.97);
+  }
+
+  .btn {
+    @apply relative inline-flex items-center justify-center gap-2 rounded-full px-5 h-11 text-[15px] font-semibold select-none whitespace-nowrap;
+    transition:
+      transform 160ms var(--ease-out),
+      background-color 200ms ease,
+      box-shadow 250ms ease,
+      opacity 200ms ease,
+      color 200ms ease;
+  }
+  .btn:active:not(:disabled) {
+    transform: scale(0.97);
+  }
+  .btn:disabled {
+    opacity: 0.45;
+  }
+
+  .btn-ink {
+    @apply bg-ink text-white;
+  }
+  .btn-primary {
+    @apply bg-pine text-white;
+    box-shadow: 0 10px 24px -14px rgb(150 30 72 / 0.7);
+  }
+  .btn-moss {
+    @apply bg-moss text-ink;
+    box-shadow: 0 10px 24px -16px rgb(31 122 85 / 0.6);
+  }
+  .btn-soft {
+    @apply bg-white text-ink;
+    box-shadow: inset 0 0 0 1px rgb(22 19 29 / 0.1);
+  }
+  .btn-ghost {
+    @apply bg-transparent text-ink/60;
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .btn-ink:hover:not(:disabled) {
+      @apply bg-pine-deep;
+    }
+    .btn-primary:hover:not(:disabled) {
+      @apply bg-pine-deep;
+    }
+    .btn-moss:hover:not(:disabled) {
+      background: #b5fad6;
+    }
+    .btn-soft:hover:not(:disabled) {
+      box-shadow: inset 0 0 0 1px rgb(22 19 29 / 0.25);
+    }
+    .btn-ghost:hover:not(:disabled) {
+      @apply text-ink bg-ink/5;
+    }
+  }
+
+  /* Beyaz bento kartı */
+  .card {
+    position: relative;
+    border-radius: 28px;
+    background: #fff;
+    box-shadow:
+      inset 0 0 0 1px rgb(22 19 29 / 0.06),
+      0 1px 2px rgb(22 19 29 / 0.04),
+      0 18px 40px -28px rgb(22 19 29 / 0.25);
+  }
+
+  .field {
+    @apply w-full rounded-2xl px-4 h-12 bg-white text-ink placeholder:text-ink/30 outline-none;
+    box-shadow: inset 0 0 0 1.5px rgb(22 19 29 / 0.1);
+    transition: box-shadow 180ms ease;
+  }
+  .field:focus {
+    box-shadow:
+      inset 0 0 0 2px var(--color-pine),
+      0 0 0 5px rgb(150 30 72 / 0.12);
+  }
+  textarea.field {
+    @apply h-auto py-3 resize-none;
+  }
+
+
+  /* Segmentli seçici */
+  .segment {
+    @apply flex gap-1 rounded-full bg-white p-1;
+    box-shadow: inset 0 0 0 1px rgb(22 19 29 / 0.08);
+  }
+}
+
+/* ------- Hareket ------- */
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(18px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.rise {
+  animation: rise 700ms var(--ease-out) both;
+}
+
+@keyframes float {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) rotate(var(--r, 0deg));
+  }
+  50% {
+    transform: translate3d(0, -14px, 0) rotate(calc(var(--r, 0deg) + 8deg));
+  }
+}
+.float {
+  animation: float 7s ease-in-out infinite;
+}
+
+@keyframes spin-slow {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.spin-slow {
+  animation: spin-slow 40s linear infinite;
+}
+
+@keyframes marquee {
+  to {
+    transform: translateX(-50%);
+  }
+}
+.marquee {
+  animation: marquee 40s linear infinite;
+}
+
+@keyframes blob {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(4%, 6%, 0) scale(1.12);
+  }
+}
+.blob {
+  animation: blob 18s ease-in-out infinite;
+}
+
+@keyframes ping-soft {
+  0% {
+    transform: scale(1);
+    opacity: 0.7;
+  }
+  100% {
+    transform: scale(1.9);
+    opacity: 0;
+  }
+}
+.ping-soft {
+  animation: ping-soft 1.8s var(--ease-out) infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .float,
+  .spin-slow,
+  .marquee,
+  .blob,
+  .ping-soft {
+    animation: none;
+  }
+  .rise {
+    animation: fade 200ms ease both;
+  }
+  .press:active:not(:disabled),
+  .btn:active:not(:disabled) {
+    transform: none;
+  }
+}
+@keyframes fade {
+  from {
+    opacity: 0;
+  }
+}

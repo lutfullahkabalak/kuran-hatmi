@@ -1,0 +1,9 @@
+node_modules
+dist
+.wrangler
+.git
+.claude
+.dev-users.json
+.dev.vars
+*.local
+.DS_Store

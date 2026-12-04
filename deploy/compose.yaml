@@ -1,0 +1,17 @@
+# Sunucuda: ~/kuran-hatmi/compose.yaml (scripts/yayinla.sh kopyalar).
+# Bağlanılacak adres ~/kuran-hatmi/.env içinde HATIM_BIND ile verilir (ör. tünelin eriştiği iç adres).
+services:
+  kuran-hatmi:
+    build: ./uygulama
+    image: kuran-hatmi:latest
+    container_name: kuran-hatmi
+    restart: unless-stopped
+    ports:
+      - "${HATIM_BIND:-127.0.0.1:8774}:8787"
+    volumes:
+      - ./veri:/data           # SQLite (D1) veritabanı; asıl kopya burada
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 512m
