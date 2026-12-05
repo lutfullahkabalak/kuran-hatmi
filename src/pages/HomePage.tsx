@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react
 import { Link, useNavigate } from "react-router";
 import { motion } from "motion/react";
 import { toast } from "sonner";
-import { type HatimSummary, MAX_ROUNDS } from "../../shared/quran";
+import { type HatimSummary, MAX_ROUNDS, type OrgMembership } from "../../shared/quran";
 import {
   CUSTOM_MAX_PARTS,
   CUSTOM_MIN_PARTS,
@@ -207,6 +207,14 @@ function HatimCard({ hatim, index, mine }: { hatim: HatimSummary; index: number;
               ) : (
                 mine && <span className={`rounded-full px-2.5 py-1 text-[11px] font-bold ${a.soft} ${a.text}`}>Sizin</span>
               )}
+              {(hatim.group ?? hatim.org) && (
+                <span
+                  className="truncate rounded-full bg-slate/25 px-2.5 py-1 text-[11px] font-bold text-ink/70"
+                  title={hatim.group ? `${hatim.org!.name} · ${hatim.group.name}` : hatim.org!.name}
+                >
+                  {hatim.group?.name ?? hatim.org!.name}
+                </span>
+              )}
               {!done && hatim.endsAt && (
                 <span
                   className={`truncate rounded-full px-2.5 py-1 text-[11px] font-bold ${
@@ -307,7 +315,16 @@ function CreateHatimModal({ open, onClose }: { open: boolean; onClose: () => voi
   const [shiftTouched, setShiftTouched] = useState(false);
   const [endsOn, setEndsOn] = useState("");
   const [busy, setBusy] = useState(false);
+  const [orgs, setOrgs] = useState<OrgMembership[]>([]);
+  const [shareIndex, setShareIndex] = useState(0);
   const close = useCallback(() => !busy && onClose(), [busy, onClose]);
+
+  // Kurum entegrasyonuyla gelen kullanıcı hatmi kurumuna ya da grubuna paylaşabilir (yetkisi olanlara).
+  useEffect(() => {
+    if (open) api.orgs().then((r) => setOrgs(r.orgs)).catch(() => setOrgs([]));
+  }, [open]);
+  const shareOptions = useMemo(() => shareOptionsOf(orgs), [orgs]);
+  const share = shareOptions[shareIndex]?.share;
 
   const custom = kind === "ozel";
   const parts = useMemo(() => parseCustomParts(partsText), [partsText]);
@@ -355,6 +372,7 @@ function CreateHatimModal({ open, onClose }: { open: boolean; onClose: () => voi
         rotating ? 1 : rounds,
         rotating ? { cycleDays: cycleDays!, shiftDays: shiftDays! } : undefined,
         endsOn,
+        share ?? undefined,
       );
       toast.success("Hatim açıldı. Hayırlı olsun.");
       navigate(`/hatim/${id}`);
@@ -556,6 +574,27 @@ function CreateHatimModal({ open, onClose }: { open: boolean; onClose: () => voi
             error={endError}
             rotating={rotating}
           />
+          {shareOptions.length > 1 && (
+            <label className="mt-4 block">
+              <span className="mb-1.5 block text-[13px] font-semibold text-ink/60">Kimlerle paylaşılsın?</span>
+              <select
+                className="field"
+                value={shareIndex}
+                onChange={(e) => setShareIndex(Number(e.target.value))}
+              >
+                {shareOptions.map((o, i) => (
+                  <option key={i} value={i}>
+                    {o.label}
+                  </option>
+                ))}
+              </select>
+              <span className="mt-1.5 block text-[12px] text-ink/50">
+                {share
+                  ? "Seçilen kişiler hatmi ana sayfalarında görür; bağlantıyla paylaşmak da mümkün."
+                  : "Hatmi yalnızca bağlantısını gönderdiğiniz kişiler görür."}
+              </span>
+            </label>
+          )}
           <label className="mt-4 block">
             <span className="mb-1.5 block text-[13px] font-semibold text-ink/60">
               Niyet <span className="font-normal text-ink/35">(isteğe bağlı)</span>
@@ -581,6 +620,19 @@ function CreateHatimModal({ open, onClose }: { open: boolean; onClose: () => voi
       </form>
     </Modal>
   );
+}
+
+/** Hatim açarken paylaşım seçenekleri: yalnızca bağlantı, kurumun tamamı (kurum yöneticisi), yetkili gruplar. */
+function shareOptionsOf(orgs: OrgMembership[]) {
+  const options: { label: string; share: { org: string; group: string | null } | null }[] = [
+    { label: "Yalnızca bağlantıyla", share: null },
+  ];
+  for (const org of orgs) {
+    if (org.manager) options.push({ label: `${org.name} · Herkes`, share: { org: org.id, group: null } });
+    for (const g of org.groups)
+      if (g.manager || org.manager) options.push({ label: `${org.name} · ${g.name}`, share: { org: org.id, group: g.id } });
+  }
+  return options;
 }
 
 /** İsteğe bağlı bitiş tarihi: bu günden sonra parça alınamaz; dönüşlü hatim bu günde sona erer. */

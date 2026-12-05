@@ -13,6 +13,17 @@ type Mode = "phone" | "email";
 type Step = "phone" | "name" | "password";
 const ease = [0.23, 1, 0.32, 1] as const;
 
+/** Kurum entegrasyonundan (/api/sso) dönen hata kodları; docs/entegrasyon.md. */
+const SSO_ERRORS: Record<string, string> = {
+  gecersiz: "Kurumdan gelen giriş bağlantısı geçersiz.",
+  imza: "Kurumdan gelen giriş bağlantısı doğrulanamadı.",
+  kurum: "Bu kurumla giriş şu anda kullanılamıyor.",
+  "suresi-dolmus": "Giriş bağlantısının süresi dolmuş. Lütfen kurumunuzun uygulamasından yeniden deneyin.",
+  kullanilmis: "Bu giriş bağlantısı daha önce kullanılmış. Lütfen kurumunuzun uygulamasından yeniden deneyin.",
+  telefon: "Kurumunuzdaki hesabınızda geçerli bir telefon numarası yok.",
+  ad: "Kurumunuzdaki hesabınızda ad bilgisi eksik.",
+};
+
 export function AuthPage() {
   const { user, ready, setUser } = useAuth();
   const navigate = useNavigate();
@@ -23,7 +34,10 @@ export function AuthPage() {
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(() => {
+    const code = new URLSearchParams(location.search).get("sso_hata");
+    return code ? (SSO_ERRORS[code] ?? SSO_ERRORS.gecersiz) : null;
+  });
   const [busy, setBusy] = useState(false);
 
   if (!ready) return <FullPageLoader />;

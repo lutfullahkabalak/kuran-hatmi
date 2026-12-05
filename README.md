@@ -18,6 +18,7 @@
 - [Dönüşlü hatim nedir?](#dönüşlü-hatim-nedir)
 - [Sıkça sorulan sorular](#sıkça-sorulan-sorular)
 - [Teknik yapı](#teknik-yapı)
+- [Kurum entegrasyonu](#kurum-entegrasyonu)
 - [Yerelde çalıştırma](#yerelde-çalıştırma)
 - [Proje yapısı](#proje-yapısı)
 - [Lisans](#lisans)
@@ -61,6 +62,7 @@ Toplu hatimlerde cüzler genelde WhatsApp mesajlarıyla elle dağıtılır: biri
 - **Özel hatim:** Bölümleri kendiniz yazarak (ör. Yâsîn, tesbihat, salavat adedi) dilediğiniz hatmi dağıtabilirsiniz.
 - **Bağlantıyla davet:** Hatimler herkese açık listelenmez; yalnızca bağlantıyı bilenler katılır.
 - **Telefon numarasıyla giriş:** Üyelik formu yok; ad ve telefon numarası yeterli, şifre isteğe bağlı.
+- **Kurum entegrasyonu:** Dernek, vakıf, okul gibi kurumlar kendi uygulamalarından kullanıcılarını tek tıkla (telefon numarasıyla) Hatim'e gönderebilir; hatimler kurumun tamamına ya da bir grubuna paylaşılır. [Ayrıntılar](docs/entegrasyon.md).
 - **Telefona uygulama gibi kurulur (PWA):** Ana ekrana eklenebilir, mobilde hızlı açılır.
 - **Hayrat mushafı düzeni:** Cüz sayfaları 604 sayfalık Hayrat Neşriyat mushafına göre hesaplanır (1. cüz 1–20, 2. cüz 21–40 … 30. cüz 581–604).
 
@@ -96,6 +98,9 @@ Kişi bir kez yer seçer, sonraki dönemlerde cüzü kendiliğinden değişir. "
 **Online hatim nasıl dağıtılır?**
 Hatim uygulamasında bir hatim açıp bağlantıyı paylaşmanız yeterlidir. Katılanlar boş cüzleri kendileri seçer; kimin hangi cüzü aldığı herkesin ekranında görünür.
 
+**Kendi uygulamamızdan kullanıcılarımızı Hatim'e gönderebilir miyiz?**
+Evet. Kurum kaydı yapıldıktan sonra sunucunuzda imzaladığınız kısa ömürlü bir token ile kullanıcılarınız telefon numaralarıyla doğrudan giriş yapar ve kurumunuzun ve gruplarının hatimlerini görür. API ve örnek kodlar: [docs/entegrasyon.md](docs/entegrasyon.md).
+
 **Aynı cüzü iki kişi alabilir mi?**
 Hayır. Bir cüz ya da hizb alındığı anda başkası için kapanır. Aynı anda iki kişi aynı cüze dokunursa yalnızca ilki alır, diğerine uyarı gösterilir.
 
@@ -123,6 +128,12 @@ Hayır. Hatimler listelenmez; yalnızca bağlantıyı bilen ve giriş yapmış k
 | Veritabanı | Cloudflare D1 (SQLite), sürümlü migration dosyaları |
 | Oturum | HttpOnly çerez; isteğe bağlı şifreler PBKDF2 ile saklanır |
 | Yayın | Cloudflare Workers ya da Docker içinde `wrangler dev` (bkz. `Dockerfile`) |
+
+## Kurum entegrasyonu
+
+Başka bir uygulama, kendi kullanıcılarını HS256 ile imzalanmış kısa ömürlü bir JWT ile `POST /api/sso` adresine gönderir. Hatim token'ı doğrular, kullanıcıyı telefon numarasıyla eşleştirir (gerekirse hesap açar), oturum açar ve kurumdaki gruplarını kaydeder. Hatimler kurumun tamamına ya da bir grubuna paylaşılabilir. Kurumlar sunucuda `deploy/kurum.sh` ile eklenir.
+
+Token alanları, hata kodları, görünürlük kuralları ve Node.js / C# / Python / PHP örnekleri: **[docs/entegrasyon.md](docs/entegrasyon.md)**.
 
 ## Yerelde çalıştırma
 
@@ -157,10 +168,12 @@ npm run deploy
 
 ```
 src/          React arayüzü (sayfalar, bileşenler)
-worker/       Hono API: giriş, hatim, cüz alma/bırakma
+worker/       Hono API: giriş, hatim, cüz alma/bırakma, kurum entegrasyonu (orgs.ts)
 shared/       Ortak tipler, mushaf sayfa hesapları, hatim paketleri, dönüşlü hatim takvimi
 migrations/   D1 veritabanı şeması (sırayla uygulanır)
 public/       Simgeler, yazı tipleri, PWA manifest
+docs/entegrasyon.md  Kurum entegrasyonu API dokümantasyonu
+deploy/       Docker açılışı, kurum yönetim komutu (kurum.sh)
 docs/knowledge/  Proje bilgi tabanı: kararlar ve gerekçeleri
 docs/screenshots/  README ekran görüntüleri
 ```
@@ -173,6 +186,6 @@ Kaynak kod [MIT lisansı](LICENSE) ile açıktır. Hayrat mushafından alınan g
 
 ## English summary
 
-**Hatim** is a free, open-source web app for organizing a group **Quran khatm** (complete recitation of the Quran). The organizer creates a khatm and shares a link; each participant claims one of the 30 juz (or a single hizb), so no juz is read twice and none is left out. It supports multiple khatms at once, recurring "rotating" khatms where everyone moves to the next juz each period, end dates, and custom khatms such as Jawshan or Salat an-Nariya. The interface is in Turkish. Built with React, Hono, Cloudflare Workers and D1. Source code is MIT licensed.
+**Hatim** is a free, open-source web app for organizing a group **Quran khatm** (complete recitation of the Quran). The organizer creates a khatm and shares a link; each participant claims one of the 30 juz (or a single hizb), so no juz is read twice and none is left out. It supports multiple khatms at once, recurring "rotating" khatms where everyone moves to the next juz each period, end dates, and custom khatms such as Jawshan or Salat an-Nariya. The interface is in Turkish. Organizations can send their users in with a signed JWT (single sign-on by phone number) and share khatms with the whole organization or a group; see [docs/entegrasyon.md](docs/entegrasyon.md). Built with React, Hono, Cloudflare Workers and D1. Source code is MIT licensed.
 
 **Keywords:** Quran khatm organizer, group Quran reading, juz distribution, khatm tracker, online hatim, cüz dağıtma, toplu hatim, hatim takip, hatim paylaşma, haftalık hatim.

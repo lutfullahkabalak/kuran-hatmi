@@ -1,4 +1,4 @@
-import type { HatimDetail, HatimSummary, ReadingMark, ReadingPart, User } from "../../shared/quran";
+import type { HatimDetail, HatimSummary, OrgMembership, ReadingMark, ReadingPart, User } from "../../shared/quran";
 import type { HatimKind } from "../../shared/packages";
 
 export class ApiError extends Error {
@@ -42,10 +42,12 @@ export const api = {
     rounds = 1,
     rotation?: { cycleDays: number; shiftDays: number },
     endsOn?: string,
+    share?: { org: string; group: string | null },
   ) =>
     request<{ id: string }>("/hatims", {
-      body: { kind, title, description, parts, rounds, ...rotation, endsOn: endsOn || undefined },
+      body: { kind, title, description, parts, rounds, ...rotation, endsOn: endsOn || undefined, ...share },
     }),
+  orgs: () => request<{ orgs: OrgMembership[] }>("/me/orgs"),
   addRound: (id: string) => request<{ hatim: HatimDetail }>(`/hatims/${id}/rounds`, { body: {} }),
   hatim: (id: string) => request<{ hatim: HatimDetail }>(`/hatims/${id}`),
   deleteHatim: (id: string) => request<{ ok: true }>(`/hatims/${id}`, { method: "DELETE" }),

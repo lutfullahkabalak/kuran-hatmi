@@ -115,6 +115,19 @@ export type HatimSummary = {
   participants: number;
   /** Tüm hatimlerin tüm parçaları alındıysa son parçanın alındığı an (ms); değilse null. */
   completedAt: number | null;
+  /** Hatmin paylaşıldığı kurum (kurum entegrasyonu); yalnızca bağlantıyla paylaşılan hatimde null. */
+  org: { id: string; name: string } | null;
+  /** Hatmin paylaşıldığı kurum grubu; kurum geneline açık hatimde null. */
+  group: { id: string; name: string } | null;
+};
+
+/** Kullanıcının bağlı olduğu kurum ve grupları (kurum entegrasyonuyla gelen girişten). */
+export type OrgMembership = {
+  id: string;
+  name: string;
+  /** Kurum geneline hatim açabilir. */
+  manager: boolean;
+  groups: { id: string; name: string; manager: boolean }[];
 };
 
 export type ReadingPart = Pick<Claim, "round" | "juz" | "hizb">;

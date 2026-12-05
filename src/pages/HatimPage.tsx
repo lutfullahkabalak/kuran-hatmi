@@ -324,6 +324,16 @@ export function HatimPage() {
                   </p>
                 )
               )}
+              {hatim.org && (
+                <p
+                  className={`inline-flex max-w-full truncate rounded-full px-3 py-1.5 text-[13px] font-semibold ${
+                    complete ? "bg-white/60" : "bg-white/15"
+                  }`}
+                >
+                  {hatim.org.name}
+                  <span className="ml-1 font-medium opacity-70">· {hatim.group?.name ?? "Herkes"}</span>
+                </p>
+              )}
               {hatim.endsAt && (
                 <p
                   className={`inline-flex rounded-full px-3 py-1.5 text-[13px] font-semibold tabular-nums ${

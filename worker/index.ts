@@ -39,6 +39,7 @@ import {
   seatToPart,
   shiftsAt,
 } from "../shared/rotation";
+import { ORG_VISIBLE_SQL, checkShareTarget, orgRoutes } from "./orgs";
 
 const app = new Hono<AppEnv>().basePath("/api");
 
@@ -48,6 +49,9 @@ app.onError((err, c) => {
   console.error(err);
   return c.json({ error: "Beklenmeyen bir hata oluştu." }, 500);
 });
+
+// Kurum entegrasyonu: /api/sso ve /api/me/orgs (worker/orgs.ts, docs/entegrasyon.md).
+app.route("/", orgRoutes);
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -160,12 +164,19 @@ const SUMMARY_SQL = `
          (SELECT COUNT(DISTINCT c.round * 1000 + c.juz) FROM juz_claims c WHERE c.hatim_id = h.id AND (c.hizb = 0 OR
             (SELECT COUNT(*) FROM juz_claims x WHERE x.hatim_id = c.hatim_id AND x.round = c.round AND x.juz = c.juz) >= 4)) AS completed,
          (SELECT COUNT(DISTINCT c.user_id) FROM juz_claims c WHERE c.hatim_id = h.id) AS participants,
-         (SELECT MAX(c.claimed_at) FROM juz_claims c WHERE c.hatim_id = h.id) AS lastClaimAt
-  FROM hatims h JOIN users u ON u.id = h.created_by`;
+         (SELECT MAX(c.claimed_at) FROM juz_claims c WHERE c.hatim_id = h.id) AS lastClaimAt,
+         h.org_id AS orgId, o.name AS orgName, h.org_group_id AS groupId, g.name AS groupName
+  FROM hatims h JOIN users u ON u.id = h.created_by
+  LEFT JOIN orgs o ON o.id = h.org_id
+  LEFT JOIN org_groups g ON g.org_id = h.org_id AND g.external_id = h.org_group_id`;
 
-type SummaryRow = Omit<HatimSummary, "parts" | "completedAt" | "currentRound" | "firstRound"> & {
+type SummaryRow = Omit<HatimSummary, "parts" | "completedAt" | "currentRound" | "firstRound" | "org" | "group"> & {
   parts: string | null;
   lastClaimAt: number | null;
+  orgId: string | null;
+  orgName: string | null;
+  groupId: string | null;
+  groupName: string | null;
 };
 
 function rotationOf(row: {
@@ -188,7 +199,12 @@ function toSummary(row: SummaryRow): HatimSummary {
       parts = null;
     }
   }
-  const { lastClaimAt, ...rest } = row;
+  const { lastClaimAt, orgId, orgName, groupId, groupName, ...fields } = row;
+  const rest = {
+    ...fields,
+    org: orgId ? { id: orgId, name: orgName ?? orgId } : null,
+    group: orgId && groupId ? { id: groupId, name: groupName ?? groupId } : null,
+  };
   const rot = rotationOf(row);
   if (rot) {
     // Dönüşlü hatim bitiş tarihine kadar (yoksa hiç bitmeden) sürer; gösterilen hatimler: son birkaç dönem,
@@ -212,14 +228,19 @@ function toSummary(row: SummaryRow): HatimSummary {
 app.use("/hatims/*", requireUser);
 app.use("/hatims", requireUser);
 
-/** Ana sayfada yalnızca kullanıcının üyesi olduğu hatimler listelenir (açtığı, parça aldığı, bağlantıyla açtığı). */
+/**
+ * Ana sayfada kullanıcının üyesi olduğu hatimler (açtığı, parça aldığı, bağlantıyla açtığı) ile bağlı olduğu
+ * kurumun geneline ya da gruplarına paylaşılan hatimler listelenir.
+ */
 app.get("/hatims", async (c) => {
+  const userId = c.get("user")!.id;
   const { results } = await c.env.DB.prepare(
     `${SUMMARY_SQL}
      WHERE EXISTS (SELECT 1 FROM hatim_members m WHERE m.hatim_id = h.id AND m.user_id = ?)
-     ORDER BY h.created_at DESC LIMIT 200`,
+        OR ${ORG_VISIBLE_SQL}
+     ORDER BY h.created_at DESC LIMIT 300`,
   )
-    .bind(c.get("user")!.id)
+    .bind(userId, userId, userId)
     .all<SummaryRow>();
   return c.json({ hatims: results.map(toSummary) });
 });
@@ -235,6 +256,8 @@ app.post("/hatims", async (c) => {
       cycleDays?: unknown;
       shiftDays?: unknown;
       endsOn?: unknown;
+      org?: unknown;
+      group?: unknown;
     }>()
     .catch(() => ({}) as never);
   if (!isHatimKind(body.kind ?? "kuran")) return c.json({ error: "Geçersiz hatim paketi." }, 400);
@@ -276,14 +299,21 @@ app.post("/hatims", async (c) => {
     if (day > today + MAX_END_DAYS) return c.json({ error: "Bitiş tarihi en fazla 5 yıl sonrası olabilir." }, 400);
     endsAt = dayStart(day);
   }
-  const id = shortId();
   const userId = c.get("user")!.id;
+  // Kurum entegrasyonu: hatim bir kurumun tamamına ya da bir grubuna paylaşılabilir (yetkiye bağlı).
+  const orgId = typeof body.org === "string" && body.org ? body.org : null;
+  const groupId = orgId && typeof body.group === "string" && body.group ? body.group : null;
+  if (orgId) {
+    const denied = await checkShareTarget(c.env.DB, userId, orgId, groupId);
+    if (denied) return c.json({ error: denied }, 403);
+  }
+  const id = shortId();
   const startsAt = cycle ? dayStart(dayIndex(now)) : null;
   await c.env.DB.batch([
     c.env.DB.prepare(
-      `INSERT INTO hatims (id, kind, parts, title, description, created_by, created_at, rounds, cycle_days, shift_days, starts_at, ends_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    ).bind(id, kind, parts, title, description, userId, now, cycle ? 1 : rounds, cycle, cycle ? shift : null, startsAt, endsAt),
+      `INSERT INTO hatims (id, kind, parts, title, description, created_by, created_at, rounds, cycle_days, shift_days, starts_at, ends_at, org_id, org_group_id)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).bind(id, kind, parts, title, description, userId, now, cycle ? 1 : rounds, cycle, cycle ? shift : null, startsAt, endsAt, orgId, groupId),
     c.env.DB.prepare("INSERT INTO hatim_members (hatim_id, user_id, joined_at) VALUES (?, ?, ?)").bind(id, userId, now),
   ]);
   return c.json({ id });
