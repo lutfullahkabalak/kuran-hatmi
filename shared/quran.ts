@@ -117,4 +117,11 @@ export type HatimSummary = {
   completedAt: number | null;
 };
 
-export type HatimDetail = HatimSummary & { claims: Claim[] };
+export type ReadingPart = Pick<Claim, "round" | "juz" | "hizb">;
+export type ReadingMark = ReadingPart & { read: boolean };
+
+export function readingKey({ round, juz, hizb }: ReadingPart) {
+  return `${round}-${juz}-${hizb}`;
+}
+
+export type HatimDetail = HatimSummary & { claims: Claim[]; readingMarks: ReadingMark[] };

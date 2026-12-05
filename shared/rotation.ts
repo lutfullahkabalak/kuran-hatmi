@@ -94,6 +94,11 @@ export function nextShiftRound(r: Rotation, round: number) {
   return k;
 }
 
+/** İlk parçaya yeniden geçilen dönem. */
+export function nextTourRound(r: Rotation, first: number, count: number) {
+  return Math.ceil(((shiftsAt(r, first) + count) * r.shiftDays) / r.cycleDays) + 1;
+}
+
 /** "Her gün", "Her hafta", "Her 10 günde bir". */
 export function everyDays(days: number) {
   if (days === 1) return "Her gün";

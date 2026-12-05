@@ -80,14 +80,14 @@ export function HomePage() {
           >
             <HayratWord word="quran" height="0.9em" decorative />
           </span>
-          <div className="relative max-w-[34rem]">
+          <div className="relative flex h-full max-w-[34rem] flex-col items-start justify-between gap-6">
             <p className="inline-flex items-center gap-2 rounded-full bg-white/15 px-3 py-1.5 text-[13px] font-semibold backdrop-blur">
               <span className="size-2 rounded-full bg-moss" />
               {greeting()}
               {user ? `, ${firstName(user.name)}` : ""}
             </p>
             <h1 className="sr-only">Hatimler</h1>
-            <button onClick={() => setCreating(true)} className="btn btn-moss mt-6 h-14 px-7 text-base">
+            <button onClick={() => setCreating(true)} className="btn btn-moss h-14 px-7 text-base">
               <PlusIcon />
               Yeni hatim başlat
             </button>

@@ -10,6 +10,7 @@
 
 ## İçindekiler
 
+- [Ekran görüntüleri](#ekran-görüntüleri)
 - [Ne işe yarar?](#ne-işe-yarar)
 - [Özellikler](#özellikler)
 - [Hatim paketleri](#hatim-paketleri)
@@ -21,6 +22,25 @@
 - [Proje yapısı](#proje-yapısı)
 - [Lisans](#lisans)
 - [English summary](#english-summary)
+
+## Ekran görüntüleri
+
+![Hatim sayfası: cüz panosu, hatimler ve okuyanlar](docs/screenshots/hatim.png)
+
+![Ana sayfa: hatimleriniz ve doluluk durumları](docs/screenshots/ana-sayfa.png)
+
+<p align="center">
+  <img src="docs/screenshots/giris-mobil.png" width="240" alt="Telefon numarasıyla giriş">
+  <img src="docs/screenshots/ana-sayfa-mobil.png" width="240" alt="Telefonda ana sayfa">
+  <img src="docs/screenshots/cuz-mobil.png" width="240" alt="Cüz penceresi: cüzün tamamı ya da bir hizb alınır">
+</p>
+<p align="center">
+  <img src="docs/screenshots/donuslu-mobil.png" width="240" alt="Dönüşlü hatim kartı">
+  <img src="docs/screenshots/takvim-mobil.png" width="240" alt="Kişiye özel okuma takvimi">
+  <img src="docs/screenshots/cevsen-mobil.png" width="240" alt="Cevşen hatmi bölümleri">
+</p>
+
+<p align="center"><sub>Giriş · Ana sayfa · Cüz ve hizb seçimi · Dönüşlü hatim · Okuma takvimi · Cevşen hatmi</sub></p>
 
 ## Ne işe yarar?
 
@@ -142,6 +162,7 @@ shared/       Ortak tipler, mushaf sayfa hesapları, hatim paketleri, dönüşl�
 migrations/   D1 veritabanı şeması (sırayla uygulanır)
 public/       Simgeler, yazı tipleri, PWA manifest
 docs/knowledge/  Proje bilgi tabanı: kararlar ve gerekçeleri
+docs/screenshots/  README ekran görüntüleri
 ```
 
 Tasarım ve ürün kararlarının ayrıntısı [`docs/knowledge/README.md`](docs/knowledge/README.md) dosyasındadır.

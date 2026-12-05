@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { AnimatePresence, animate, motion, useMotionValue, useTransform } from "motion/react";
 import { toast } from "sonner";
-import { type Claim, HIZB_COUNT, type HatimDetail, MAX_ROUNDS } from "../../shared/quran";
+import { type Claim, HIZB_COUNT, type HatimDetail, MAX_ROUNDS, type ReadingPart, readingKey } from "../../shared/quran";
 import { type HatimPackage, packageOf } from "../../shared/packages";
 import { api } from "../lib/api";
 import { useAuth } from "../lib/auth";
@@ -14,28 +14,20 @@ const EMPTY: Claim[] = [];
 import { Avatar, StarMark } from "../components/Brand";
 import { FullPageLoader, Spinner } from "../components/Loader";
 import { Modal } from "../components/Modal";
+import { readingStatus, rotationOf } from "../lib/schedule";
+import { ReadingCalendar, type ReadingState, ReadingToggle } from "../components/ReadingCalendar";
 import { HatimComplete, burstFrom } from "../components/Celebrate";
 import {
   type Rotation,
   daysLabel,
   everyDays,
-  formatRange,
   formatSpan,
   isEnded,
   lastRound,
   nextShiftRound,
-  partToSeat,
   relativeRoundName,
   roundSpan,
-  seatToPart,
-  shiftsAt,
 } from "../../shared/rotation";
-
-function rotationOf(h: HatimDetail): Rotation | null {
-  return h.cycleDays && h.shiftDays && h.startsAt
-    ? { cycleDays: h.cycleDays, shiftDays: h.shiftDays, startsAt: h.startsAt, endsAt: h.endsAt }
-    : null;
-}
 
 /** Dönüşlü hatimde dönemin adı: "Bu dönem", "Gelecek hafta", "Dün" … ya da "3. Hatim". */
 function roundName(h: HatimDetail, round: number) {
@@ -111,13 +103,18 @@ export function HatimPage() {
   const [hatim, setHatim] = useState<HatimDetail | null>(null);
   const [notFound, setNotFound] = useState(false);
   const [openJuz, setOpenJuz] = useState<number | null>(null);
+  const [calendarOpen, setCalendarOpen] = useState(false);
+  const [marking, setMarking] = useState(false);
   const [celebrate, setCelebrate] = useState(false);
   const inflight = useRef(0);
+  const mutationVersion = useRef(0);
 
   const load = useCallback(async () => {
+    if (inflight.current) return;
+    const version = mutationVersion.current;
     try {
       const r = await api.hatim(id);
-      if (inflight.current === 0) setHatim(r.hatim);
+      if (version === mutationVersion.current) setHatim(r.hatim);
     } catch (e) {
       if ((e as { status?: number }).status === 404) setNotFound(true);
     }
@@ -152,9 +149,34 @@ export function HatimPage() {
     setOpenJuz(null);
   }, [round]);
 
+  const closeCalendar = useCallback(() => {
+    setCalendarOpen(false);
+    if (roundParam === "takvim") navigate(`/hatim/${id}`, { replace: true });
+  }, [id, navigate, roundParam]);
+
+  const markReading = useCallback(async (part: ReadingPart, read: boolean) => {
+    if (inflight.current) return;
+    inflight.current++;
+    mutationVersion.current++;
+    setMarking(true);
+    try {
+      const { mark } = await api.markReading(id, part, read);
+      setHatim((current) => {
+        if (current?.id !== id) return current;
+        const others = current.readingMarks.filter((mark) => readingKey(mark) !== readingKey(part));
+        return { ...current, readingMarks: mark ? [...others, mark] : others };
+      });
+    } catch (e) {
+      toast.error((e as Error).message);
+    } finally {
+      inflight.current--;
+      setMarking(false);
+    }
+  }, [id]);
+
   const onAction = useCallback(
     async (juz: number, action: JuzAction, el: Element | null, hizb = 0) => {
-      if (!hatim || !user) return;
+      if (!hatim || !user || inflight.current) return;
       if (action === "claim" && isEnded(hatim.endsAt)) {
         toast.warning("Bu hatmin bitiş tarihi geçti; yeni parça alınamaz.");
         return;
@@ -167,6 +189,7 @@ export function HatimPage() {
       setHatim(applyOptimistic(prev, round, juz, hizb, action, user.id, user.name));
       if (action === "claim") burstFrom(el, "moss");
       inflight.current++;
+      mutationVersion.current++;
       try {
         if (action === "claim") {
           const r = await api.claim(id, round, juz, hizb);
@@ -222,8 +245,13 @@ export function HatimPage() {
   const complete = roundClaimed === pkg.count;
   const pct = Math.round((roundClaimed / pkg.count) * 100);
   const rot = rotationOf(hatim);
+  const reading: ReadingState | undefined = rot ? {
+    isRead: readingStatus(hatim),
+    busy: marking,
+    onChange: markReading,
+  } : undefined;
   const multi = hatim.rounds > 1;
-  const showRounds = multi || isOwner || !!rot;
+  const showRounds = !rot && (multi || isOwner);
   const ended = isEnded(hatim.endsAt);
   const roundDoneAt = complete && !rot ? Math.max(...roundClaims.map((c) => c.claimedAt)) : null;
   const goRound = (r: number) => navigate(`/hatim/${hatim.id}/${r}`, { replace: true });
@@ -234,7 +262,7 @@ export function HatimPage() {
       pkg={pkg}
       current={round}
       userId={user.id}
-      canAdd={isOwner && !rot && hatim.rounds < MAX_ROUNDS}
+      canAdd={isOwner && hatim.rounds < MAX_ROUNDS}
       onPick={goRound}
       onAdded={(h) => {
         setHatim(h);
@@ -327,17 +355,17 @@ export function HatimPage() {
         {showRounds && <div className="hidden min-w-0 lg:block">{rounds("card")}</div>}
       </section>
 
-      {/* Telefon: dönüşler, bölüm panosunun hemen üstünde */}
+      {/* Telefon: belli sayıda hatimler, bölüm panosunun hemen üstünde */}
       {showRounds && <div className="mt-3 min-w-0 lg:hidden">{rounds("strip")}</div>}
 
       {/* Dönüşlü hatim: düzen ve kişinin okuma takvimi, panonun üstünde */}
-      {rot && <RotationCard hatim={hatim} rot={rot} pkg={pkg} round={round} userId={user.id} />}
+      {rot && <RotationCard hatim={hatim} rot={rot} pkg={pkg} round={round} userId={user.id} onCalendar={() => setCalendarOpen(true)} />}
 
       {/* Pano + yan panel */}
       <section className="mt-3 grid gap-3 lg:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]">
         <JuzBoard pkg={pkg} states={states} claims={claims} userId={user.id} onOpen={setOpenJuz} />
         <div className="flex min-w-0 flex-col gap-3">
-          <MyJuz pkg={pkg} claims={mine} onOpen={setOpenJuz} />
+          <MyJuz pkg={pkg} claims={mine} onOpen={setOpenJuz} reading={reading} />
           <Participants pkg={pkg} claims={roundClaims} meId={user.id} />
         </div>
       </section>
@@ -373,6 +401,18 @@ export function HatimPage() {
         </div>
       </section>
 
+      {rot && reading && (
+        <ReadingCalendar
+          key={hatim.id}
+          open={calendarOpen || roundParam === "takvim"}
+          onClose={closeCalendar}
+          hatim={hatim}
+          rot={rot}
+          pkg={pkg}
+          userId={user.id}
+          reading={reading}
+        />
+      )}
       <JuzSheet
         pkg={pkg}
         juz={openJuz}
@@ -545,9 +585,7 @@ function Rounds({
     [hatim, userId],
   );
   const done = stats.filter((s) => s.full === pkg.count).length;
-  const roundsNote = hatim.cycleDays
-    ? roundName(hatim, current)
-    : `${done}/${hatim.rounds} tamamlandı`;
+  const roundsNote = `${done}/${hatim.rounds} tamamlandı`;
   const activeRef = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     // Yalnızca şeridi yatay kaydır; sayfa dikey olarak yerinden oynamasın.
@@ -577,7 +615,7 @@ function Rounds({
             ref={on ? activeRef : undefined}
             onClick={() => onPick(r)}
             aria-current={on ? "page" : undefined}
-            aria-label={`${roundName(hatim, r)} — ${isDone ? "tamamlandı" : `${s.full}/${pkg.count} ${pkg.unit.one}`}${s.mine ? ", sizin parçanız var" : ""}`}
+            aria-label={`${r}. Hatim — ${isDone ? "tamamlandı" : `${s.full}/${pkg.count} ${pkg.unit.one}`}${s.mine ? ", sizin parçanız var" : ""}`}
             className={`press relative grid size-12 shrink-0 snap-center place-items-center rounded-full font-display text-[17px] font-semibold tabular-nums transition-colors duration-300 ${
               on
                 ? "bg-pine text-white"
@@ -607,9 +645,6 @@ function Rounds({
               </svg>
             )}
             {isDone && !on ? <CheckIcon className="size-5 text-moss-deep" /> : r}
-            {hatim.currentRound === r && !on && (
-              <span className="absolute -bottom-1 left-1/2 h-1 w-4 -translate-x-1/2 rounded-full bg-pine" />
-            )}
             {s.mine && (
               <span className="absolute -top-0.5 -right-0.5 size-3.5 rounded-full bg-sand ring-2 ring-paper" />
             )}
@@ -694,48 +729,6 @@ function Rounds({
 
 /* ---------------- Yan panel ---------------- */
 
-type ScheduleRow = {
-  /** Satırın ilk dönemi. */
-  round: number;
-  /** Satırda kaç dönem var (aynı parça her dönem yeniden okunur). */
-  periods: number;
-  from: number;
-  to: number;
-  parts: { juz: number; hizb: number }[];
-};
-
-/**
- * Kişinin okuma takvimi: bu dönemden başlayarak, parçaların değişmediği ardışık dönemler tek satırda.
- * Kişinin yerleri (koltuklar) bu dönemdeki ve sıradaki dönemdeki kayıtlarından çıkarılır.
- */
-function readingSchedule(hatim: HatimDetail, rot: Rotation, count: number, userId: string, limit = 12): ScheduleRow[] {
-  const cur = hatim.currentRound ?? 1;
-  const last = lastRound(rot) ?? Infinity;
-  const seats = new Map<string, { seat: number; hizb: number; from: number }>();
-  for (const c of hatim.claims) {
-    if (c.userId !== userId || c.round < cur) continue;
-    const seat = partToSeat(c.juz, shiftsAt(rot, c.round), count);
-    const key = `${seat}-${c.hizb}`;
-    const prev = seats.get(key);
-    if (!prev || c.round < prev.from) seats.set(key, { seat, hizb: c.hizb, from: c.round });
-  }
-  if (seats.size === 0) return [];
-  const rows: ScheduleRow[] = [];
-  for (let r = cur; r <= last && rows.length < limit; ) {
-    const end = Math.min(nextShiftRound(rot, r) - 1, last);
-    const shifts = shiftsAt(rot, r);
-    const parts = [...seats.values()]
-      .filter((x) => x.from <= end)
-      .map((x) => ({ juz: seatToPart(x.seat, shifts, count), hizb: x.hizb }))
-      .sort((a, b) => a.juz - b.juz || a.hizb - b.hizb);
-    // Koltuk sıradaki dönemde başlıyorsa satır o dönemden başlar.
-    const start = Math.max(r, Math.min(...[...seats.values()].map((x) => x.from)));
-    if (parts.length) rows.push({ round: start, periods: end - start + 1, from: roundSpan(rot, start).from, to: roundSpan(rot, end).to, parts });
-    r = end + 1;
-  }
-  return rows;
-}
-
 /** Dönüşlü hatim: okuma süresi, sıradakine geçiş, sonraki geçiş; kişinin okuma takvimi bir modalda. */
 function RotationCard({
   hatim,
@@ -743,19 +736,21 @@ function RotationCard({
   pkg,
   round,
   userId,
+  onCalendar,
 }: {
   hatim: HatimDetail;
   rot: Rotation;
   pkg: HatimPackage;
   round: number;
   userId: string;
+  onCalendar: () => void;
 }) {
-  const [open, setOpen] = useState(false);
   const last = lastRound(rot);
   const nextRound = nextShiftRound(rot, round);
   const nextDate = last === null || nextRound <= last ? formatDate(roundSpan(rot, nextRound).from) : null;
-  const schedule = useMemo(() => readingSchedule(hatim, rot, pkg.count, userId), [hatim, rot, pkg.count, userId]);
-  const now = schedule[0]?.round === hatim.currentRound ? schedule[0] : null;
+  const current = hatim.currentRound ?? 1;
+  const now = hatim.claims.filter((c) => c.round === current && c.userId === userId);
+  const upcoming = hatim.claims.filter((c) => c.round === current + 1 && c.userId === userId);
   const partName = (p: { juz: number; hizb: number }) => `${pkg.part(p.juz).title}${p.hizb ? ` · ${p.hizb}. Hizb` : ""}`;
   const facts = [
     { label: "Okuma süresi", value: daysLabel(rot.cycleDays) },
@@ -769,26 +764,24 @@ function RotationCard({
         <div className="min-w-0">
           <h2 className="font-display text-[22px] font-semibold tracking-[-0.035em]">Dönüşlü hatim</h2>
           <p className="mt-1 text-[14px] text-ink/60">
-            {now ? (
+            {now.length ? (
               <>
-                Bu dönem sizde: <span className="font-semibold text-ink">{now.parts.map(partName).join(", ")}</span>
+                Bu dönem sizde: <span className="font-semibold text-ink">{now.map(partName).join(", ")}</span>
               </>
-            ) : schedule.length ? (
+            ) : upcoming.length ? (
               <>
-                {formatDate(schedule[0].from)} itibarıyla sizde:{" "}
-                <span className="font-semibold text-ink">{schedule[0].parts.map(partName).join(", ")}</span>
+                {formatDate(roundSpan(rot, current + 1).from)} itibarıyla sizde:{" "}
+                <span className="font-semibold text-ink">{upcoming.map(partName).join(", ")}</span>
               </>
             ) : (
               `Panodan bir ${pkg.unit.one} alın; her dönem sıradakine geçersiniz.`
             )}
           </p>
         </div>
-        {schedule.length > 0 && (
-          <button type="button" onClick={() => setOpen(true)} className="btn btn-primary h-11 shrink-0 px-5 text-[14px]">
-            <CalendarIcon />
-            Okuma takvimim
-          </button>
-        )}
+        <button type="button" aria-haspopup="dialog" onClick={onCalendar} className="btn btn-primary h-11 shrink-0 px-5 text-[14px]">
+          <CalendarIcon />
+          Okuma takvimim
+        </button>
       </div>
       <dl className="mt-4 grid grid-cols-2 gap-2 text-[14px] sm:grid-cols-4">
         {facts.map((f) => (
@@ -798,62 +791,11 @@ function RotationCard({
           </div>
         ))}
       </dl>
-      <Modal open={open} onClose={() => setOpen(false)} labelledBy="schedule-title">
-        <div className="relative overflow-hidden bg-pine px-6 pt-7 pb-6 text-white sm:px-8">
-          <StarMark className="absolute -top-10 -right-8 size-40 text-white/[0.06]" />
-          <p className="text-[12px] font-semibold tracking-[0.14em] text-white/70 uppercase">{hatim.title}</p>
-          <h2 id="schedule-title" className="mt-2 font-display text-[34px] leading-none font-semibold tracking-[-0.03em]">
-            Okuma takvimim
-          </h2>
-          <p className="mt-2 text-[14px] text-white/70">
-            Her dönem {daysLabel(rot.cycleDays)}; {everyDays(rot.shiftDays).toLocaleLowerCase("tr")} sıradakine geçilir.
-          </p>
-        </div>
-        <ol className="flex flex-col gap-2 p-4 sm:p-6">
-          {schedule.map((row) => {
-            const current = row.round === hatim.currentRound;
-            return (
-              <li
-                key={row.round}
-                className={`flex items-center gap-3 rounded-[20px] p-2 pr-4 ${current ? "bg-moss" : "bg-paper"}`}
-              >
-                <span
-                  className={`grid size-11 shrink-0 place-items-center rounded-[14px] font-display text-xl font-semibold ${
-                    current ? "bg-ink text-white" : "bg-white"
-                  }`}
-                >
-                  {row.parts[0].juz}
-                </span>
-                <span className="min-w-0 flex-1">
-                  <span className="block text-[14px] font-bold text-pretty">{row.parts.map(partName).join(", ")}</span>
-                  <span className="block text-[12.5px] font-medium text-ink/60 tabular-nums">
-                    {formatRange(row.from, row.to)}
-                    {row.periods > 1 && ` · ${row.periods} dönem boyunca`}
-                  </span>
-                </span>
-                {current && (
-                  <span className="shrink-0 rounded-full bg-ink px-2.5 py-1 text-[11px] font-bold text-moss">Şimdi</span>
-                )}
-              </li>
-            );
-          })}
-        </ol>
-        <div className="flex flex-col gap-3 px-6 pb-6 sm:flex-row sm:items-center sm:justify-between sm:px-8">
-          <p className="text-[12.5px] text-ink/50">
-            {last !== null && schedule.at(-1)!.to >= roundSpan(rot, last).to
-              ? `Hatim ${formatDate(hatim.endsAt!)} günü sona erer.`
-              : "Takvim böyle devam eder; burada yakın dönemler gösteriliyor."}
-          </p>
-          <button type="button" onClick={() => setOpen(false)} className="btn btn-ghost shrink-0">
-            Kapat
-          </button>
-        </div>
-      </Modal>
     </section>
   );
 }
 
-function CalendarIcon() {
+export function CalendarIcon() {
   return (
     <svg viewBox="0 0 20 20" className="size-[18px]" fill="none" stroke="currentColor" strokeWidth="1.9" aria-hidden>
       <rect x="3" y="4.5" width="14" height="12.5" rx="3" />
@@ -869,7 +811,14 @@ function takenLabel(pkg: HatimPackage, claims: Claim[]) {
   return [whole && `${whole} ${pkg.unit.one}`, hizb && `${hizb} hizb`].filter(Boolean).join(" · ");
 }
 
-function MyJuz({ pkg, claims, onOpen }: { pkg: HatimPackage; claims: Claim[]; onOpen: (juz: number) => void }) {
+function MyJuz({
+  pkg, claims, onOpen, reading,
+}: {
+  pkg: HatimPackage;
+  claims: Claim[];
+  onOpen: (juz: number) => void;
+  reading?: ReadingState;
+}) {
   return (
     <div className="card p-5 sm:p-6">
       <div className="flex items-baseline justify-between gap-3">
@@ -886,7 +835,7 @@ function MyJuz({ pkg, claims, onOpen }: { pkg: HatimPackage; claims: Claim[]; on
         <div className="mt-4 flex flex-col gap-2">
           <AnimatePresence initial={false} mode="popLayout">
             {claims.map((c) => (
-              <motion.button
+              <motion.div
                 layout
                 key={`${c.juz}-${c.hizb}`}
                 initial={{ opacity: 0, scale: 0.9 }}
@@ -897,21 +846,25 @@ function MyJuz({ pkg, claims, onOpen }: { pkg: HatimPackage; claims: Claim[]; on
                   transition: { duration: 0.15 },
                 }}
                 transition={{ type: "spring", duration: 0.4, bounce: 0.25 }}
-                onClick={() => onOpen(c.juz)}
-                className="press flex items-center gap-3 rounded-[20px] bg-moss p-2 pr-4 text-left transition-colors duration-300"
+                className={`flex min-w-0 items-center gap-2 rounded-[20px] ${reading ? "bg-paper p-2" : "bg-moss"}`}
               >
-                <span className="grid size-11 place-items-center rounded-[14px] bg-ink font-display text-xl font-semibold text-white">
-                  {c.juz}
-                </span>
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate text-[14px] font-bold">
-                    {pkg.part(c.juz).title}
-                    {c.hizb > 0 && <span className="font-semibold text-ink/60"> · {c.hizb}. Hizb</span>}
+                <button type="button" onClick={() => onOpen(c.juz)} className={`press flex min-w-0 flex-1 items-center gap-3 rounded-[20px] text-left ${reading ? "" : "p-2 pr-4"}`}>
+                  <span className="grid size-11 shrink-0 place-items-center rounded-[14px] bg-ink font-display text-xl font-semibold text-white">
+                    {c.juz}
                   </span>
-                  <span className="block text-xs font-medium text-ink/60">Allah kabul etsin</span>
-                </span>
-                <CheckIcon />
-              </motion.button>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-[14px] font-bold">
+                      {pkg.part(c.juz).title}
+                      {c.hizb > 0 && <span className="font-semibold text-ink/60"> · {c.hizb}. Hizb</span>}
+                    </span>
+                    {!reading && <span className="block text-xs font-medium text-ink/60">Allah kabul etsin</span>}
+                  </span>
+                  {!reading && <CheckIcon />}
+                </button>
+                {reading && (
+                  <ReadingToggle part={c} label={`${pkg.part(c.juz).title}${c.hizb ? ` · ${c.hizb}. Hizb` : ""}`} reading={reading} />
+                )}
+              </motion.div>
             ))}
           </AnimatePresence>
         </div>

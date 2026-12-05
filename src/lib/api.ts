@@ -1,4 +1,4 @@
-import type { HatimDetail, HatimSummary, User } from "../../shared/quran";
+import type { HatimDetail, HatimSummary, ReadingMark, ReadingPart, User } from "../../shared/quran";
 import type { HatimKind } from "../../shared/packages";
 
 export class ApiError extends Error {
@@ -53,4 +53,6 @@ export const api = {
     request<{ taken: boolean; hatim: HatimDetail }>(`/hatims/${id}/claim`, { body: { round, juz, hizb } }),
   release: (id: string, round: number, juz: number, hizb = 0) =>
     request<{ hatim: HatimDetail }>(`/hatims/${id}/release`, { body: { round, juz, hizb } }),
+  markReading: (id: string, part: ReadingPart, read: boolean) =>
+    request<{ mark: ReadingMark | null }>(`/hatims/${id}/reading`, { body: { ...part, read } }),
 };

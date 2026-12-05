@@ -12,7 +12,7 @@ import {
   verifyPassword,
 } from "./auth";
 import { normalizePhone } from "../shared/phone";
-import { type Claim, HIZB_COUNT, type HatimDetail, type HatimSummary, MAX_ROUNDS } from "../shared/quran";
+import { type Claim, HIZB_COUNT, type HatimDetail, type HatimSummary, MAX_ROUNDS, type ReadingPart } from "../shared/quran";
 import {
   CUSTOM_MAX_PARTS,
   CUSTOM_MIN_PARTS,
@@ -32,6 +32,7 @@ import {
   MAX_END_DAYS,
   isEnded,
   lastRound,
+  nextTourRound,
   parseDateInput,
   roundAt,
   roundSpan,
@@ -288,7 +289,7 @@ app.post("/hatims", async (c) => {
   return c.json({ id });
 });
 
-async function loadHatim(db: D1Database, id: string): Promise<HatimDetail | null> {
+async function loadHatim(db: D1Database, id: string, userId: string): Promise<HatimDetail | null> {
   const row = await db.prepare(`${SUMMARY_SQL} WHERE h.id = ?`).bind(id).first<SummaryRow>();
   if (!row) return null;
   const hatim = toSummary(row);
@@ -301,7 +302,10 @@ async function loadHatim(db: D1Database, id: string): Promise<HatimDetail | null
     .bind(id)
     .all<Claim>();
   const rot = rotationOf(hatim);
-  if (!rot) return { ...hatim, claims: results };
+  if (!rot) return { ...hatim, claims: results, readingMarks: [] };
+  const { results: readingMarks } = await db.prepare(
+    "SELECT round, juz, hizb, is_read AS read FROM hatim_reading_marks WHERE hatim_id = ? AND user_id = ?",
+  ).bind(id, userId).all<ReadingPart & { read: number }>();
   // Dönüşlü: koltuklar (round = 1) her dönemde o dönemin parçasına kaydırılarak gösterilir.
   // Kişi, koltuğu aldığı dönemden önceki dönemlerde görünmez.
   const count = packageOf(hatim.kind, hatim.parts).count;
@@ -312,16 +316,17 @@ async function loadHatim(db: D1Database, id: string): Promise<HatimDetail | null
       if (roundAt(rot, seat.claimedAt) <= r) claims.push({ ...seat, round: r, juz: seatToPart(seat.juz, shifts, count) });
   }
   claims.sort((a, b) => a.round - b.round || a.juz - b.juz || a.hizb - b.hizb);
-  return { ...hatim, claims };
+  return { ...hatim, claims, readingMarks: readingMarks.map((mark) => ({ ...mark, read: mark.read === 1 })) };
 }
 
 app.get("/hatims/:id", async (c) => {
-  const hatim = await loadHatim(c.env.DB, c.req.param("id"));
+  const hatim = await loadHatim(c.env.DB, c.req.param("id"), c.get("user")!.id);
   if (!hatim) return c.json({ error: "Hatim bulunamadı." }, 404);
   // Bağlantıyla açan kişi üye olur; hatim artık onun ana sayfasında da görünür.
   await c.env.DB.prepare("INSERT OR IGNORE INTO hatim_members (hatim_id, user_id, joined_at) VALUES (?, ?, ?)")
     .bind(hatim.id, c.get("user")!.id, Date.now())
     .run();
+  c.header("Cache-Control", "private, no-store");
   return c.json({ hatim });
 });
 
@@ -342,7 +347,7 @@ app.post("/hatims/:id/rounds", async (c) => {
     .bind(id, c.get("user")!.id, MAX_ROUNDS)
     .run();
   if (!res.meta.changes) return c.json({ error: "Yalnızca hatmi açan kişi hatim ekleyebilir." }, 403);
-  return c.json({ hatim: await loadHatim(c.env.DB, id) });
+  return c.json({ hatim: await loadHatim(c.env.DB, id, c.get("user")!.id) });
 });
 
 function parseRound(body: { round?: unknown }, rounds: number) {
@@ -377,6 +382,49 @@ function loadTarget(db: D1Database, id: string) {
     .bind(id)
     .first<TargetRow>();
 }
+
+app.post("/hatims/:id/reading", async (c) => {
+  const body = await c.req.json<Partial<ReadingPart> & { read?: boolean }>().catch(() => null);
+  const round = body?.round;
+  if (!body || typeof round !== "number" || !Number.isSafeInteger(round) || round < 1 || typeof body.read !== "boolean")
+    return c.json({ error: "Geçersiz okuma işareti." }, 400);
+  const juz = parseJuz(body);
+  const hizb = parseHizb(body);
+  if (!juz || hizb === null) return c.json({ error: "Geçersiz parça." }, 400);
+
+  const id = c.req.param("id");
+  const userId = c.get("user")!.id;
+  const db = c.env.DB;
+  const row = await loadTarget(db, id);
+  if (!row) return c.json({ error: "Hatim bulunamadı." }, 404);
+  const rot = rotationOf(row);
+  if (!rot) return c.json({ error: "Okuma işareti dönüşlü hatimlerde kullanılabilir." }, 400);
+
+  const count = packageOf(row.kind, row.parts ? JSON.parse(row.parts) : null).count;
+  const last = lastRound(rot) ?? nextTourRound(rot, roundAt(rot, Date.now()) + 1, count) - 1;
+  if (round > last || juz > count || (hizb > 0 && row.kind !== "kuran"))
+    return c.json({ error: "Geçersiz okuma dönemi veya parça." }, 400);
+
+  const seat = partToSeat(juz, shiftsAt(rot, round), count);
+  // Atama varsa elle konan veya kaldırılan işareti sakla.
+  const result = await db.prepare(
+    `INSERT INTO hatim_reading_marks (hatim_id, user_id, round, juz, hizb, is_read)
+     SELECT hatim_id, user_id, ?, ?, hizb, ?
+     FROM juz_claims
+     WHERE hatim_id = ? AND round = 1 AND juz = ? AND hizb = ? AND user_id = ? AND claimed_at < ?
+     ON CONFLICT (hatim_id, user_id, round, juz, hizb) DO UPDATE SET is_read = excluded.is_read`,
+  ).bind(round, juz, Number(body.read), id, seat, hizb, userId, roundSpan(rot, round).to).run();
+  if (result.meta.changes) return c.json({ mark: { round, juz, hizb, read: body.read } });
+
+  if (!body.read) {
+    // Yeri bırakılmış parçanın kişisel işareti de kaldırılabilir.
+    await db.prepare(
+      "DELETE FROM hatim_reading_marks WHERE hatim_id = ? AND user_id = ? AND round = ? AND juz = ? AND hizb = ?",
+    ).bind(id, userId, round, juz, hizb).run();
+    return c.json({ mark: null });
+  }
+  return c.json({ error: "Yalnızca size ayrılan parçaları işaretleyebilirsiniz." }, 403);
+});
 
 /**
  * İstekteki (hatim, parça) çiftini veritabanındaki kayda çevirir. Dönüşlü hatimde yalnızca bu dönem ve
@@ -446,7 +494,7 @@ app.post("/hatims/:id/claim", async (c) => {
     ]);
     taken = (res.meta.changes ?? 0) > 0;
   }
-  return c.json({ taken, hatim: await loadHatim(c.env.DB, id) });
+  return c.json({ taken, hatim: await loadHatim(c.env.DB, id, userId) });
 });
 
 app.post("/hatims/:id/release", async (c) => {
@@ -465,7 +513,7 @@ app.post("/hatims/:id/release", async (c) => {
   )
     .bind(id, round, juz, hizb, c.get("user")!.id)
     .run();
-  return c.json({ hatim: await loadHatim(c.env.DB, id) });
+  return c.json({ hatim: await loadHatim(c.env.DB, id, c.get("user")!.id) });
 });
 
 app.all("*", (c) => c.json({ error: "Bulunamadı." }, 404));
